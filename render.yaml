@@ -1,0 +1,45 @@
+# Render Blueprint for OTR's Cal.diy scheduler.
+# Apply from Render: New > Blueprint > this repo.
+services:
+  - type: web
+    name: otr-cal
+    runtime: image
+    image:
+      url: ghcr.io/jholland303/otr-cal:latest
+    plan: standard # 2 GB RAM; Cal.diy does not fit in Starter's 512 MB
+    region: virginia
+    healthCheckPath: /auth/login
+    # Upstream start.sh waits on DATABASE_HOST (host:port), which Render can't compose; run the same steps without it.
+    dockerCommand: >-
+      sh -c 'scripts/replace-placeholder.sh "$BUILT_NEXT_PUBLIC_WEBAPP_URL" "$NEXT_PUBLIC_WEBAPP_URL"
+      && npx prisma migrate deploy --schema /calcom/packages/prisma/schema.prisma
+      && npx ts-node --transpile-only /calcom/scripts/seed-app-store.ts
+      && yarn start'
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase: { name: otr-cal-db, property: connectionString }
+      - key: DATABASE_DIRECT_URL
+        fromDatabase: { name: otr-cal-db, property: connectionString }
+      - key: NEXT_PUBLIC_WEBAPP_URL
+        value: https://otr-cal.onrender.com # switch to https://cal.ontherevel.com once DNS points here
+      - key: NEXTAUTH_URL
+        value: https://otr-cal.onrender.com
+      - key: NEXTAUTH_SECRET
+        generateValue: true
+      - key: CALENDSO_ENCRYPTION_KEY
+        sync: false # must be exactly 32 characters: openssl rand -base64 24
+      - key: CRON_API_KEY
+        generateValue: true
+      - key: CALCOM_TELEMETRY_DISABLED
+        value: "1"
+      - key: NEXT_PUBLIC_LICENSE_CONSENT
+        value: agree
+      - key: PORT
+        value: "3000"
+
+databases:
+  - name: otr-cal-db
+    plan: basic-256mb
+    region: virginia
+    postgresMajorVersion: "16"
+    ipAllowList: [] # private network only
